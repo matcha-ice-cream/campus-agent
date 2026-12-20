@@ -1,12 +1,12 @@
 # 🎓 校园信息查询 Agent（郑州大学北校区）
 
-基于 **RAG（检索增强生成）** 架构的校园信息智能问答系统。用户用自然语言提问，Agent 通过**多工具自主推理**（时间感知、知识库检索、网络搜索降级），基于真实数据生成**可溯源**的回答。已上线 **Android App（ZZUN-Agent）**，支持学生上传课表。
+基于 **RAG（检索增强生成）** 架构的校园信息智能问答系统。用户用自然语言提问，Agent 通过**多工具自主推理**（时间感知、知识库检索、网络搜索降级），基于真实数据生成**可溯源**的回答。已部署 **Android 内测版（ZZUN-Agent）**，支持学生上传课表；线上演示实例已于 2026-11-07 下线，可本地运行。
 
-## 📲 Android App 下载（ZZUN-Agent）
+## 📲 Android App（ZZUN-Agent，内测版）
 
 **面向郑州大学北校区同学的内测版 App**，支持 Android 8.0+（64位）：
 
-> **下载地址：http://120.26.244.59/download**
+> **线上演示实例已于 2026-11-07 下线；APK 请见 GitHub Releases（如已上传），或使用仓库中的构建工程本地打包。**
 
 功能：
 - 聊天问答：校历、校医院、食堂、快递、图书馆等校园信息
@@ -19,7 +19,7 @@
 
 - **ReAct 多工具 Agent**：Agent 自主决定动作——`TIME`（获取当前时间）、`SEARCH`（检索知识库）、`WEB_SEARCH`（网络搜索降级），发现信息不足会主动补查
 - **时间感知推理**：问"现在开门吗"，Agent 先获取当前日期，再结合"正常学期/暑假"不同值班表判断，不凭记忆瞎答
-- **信息可溯源**：每次回答附带 `信息来源 + 信息更新时间`，杜绝大模型幻觉
+- **信息可溯源**：每次回答附带 `信息来源 + 信息更新时间`，降低大模型幻觉风险
 - **智能降级链路**：知识库查不到 → 明确提示"信息库未收录" → 自动转网络搜索（附带校园关键词）
 - **课表众包机制**：学生上传 docx 课表 → 自动解析课程/老师 → 按班级去重入库，知识库可持续生长
 
@@ -29,7 +29,7 @@
 |------|------|
 | Python 3.10 | 主语言 |
 | FastAPI | Web 框架（RESTful API） |
-| DeepSeek API | 大模型推理（ReAct 循环） |
+| 智谱 GLM-4-flash API | 大模型推理（ReAct 循环；OpenAI 兼容接口，open.bigmodel.cn） |
 | 自研检索引擎 | 中文分词 + TF-IDF 打分，零外部依赖 |
 | python-docx | 课表 docx 解析 |
 | Kivy | Android 客户端 |
@@ -73,10 +73,10 @@ ReAct Agent 循环（agent.py）
 pip install fastapi uvicorn requests python-docx
 ```
 
-### 2. 配置 DeepSeek API Key
+### 2. 配置智谱 GLM API Key
 ```bash
-export DEEPSEEK_API_KEY="sk-你的key"   # Linux/macOS
-setx DEEPSEEK_API_KEY "sk-你的key"     # Windows
+export DEEPSEEK_API_KEY="你的智谱GLM Key"   # Linux/macOS；环境变量名是历史命名
+setx DEEPSEEK_API_KEY "你的智谱GLM Key"     # Windows
 ```
 
 ### 3. 导入知识库 + 启动服务
@@ -95,7 +95,7 @@ curl -X POST http://127.0.0.1:8000/api/query \
 示例响应：
 ```json
 {
-  "answer": "今天是2026年8月6日（星期三），处于暑假期间（校历：7月26日-9月5日）。暑假值班表中口腔科（102室）周一至周五值班，今天周三可前往。",
+  "answer": "今天是2026年8月6日（星期四），处于暑假期间（校历：7月27日-9月6日）。暑假值班表中口腔科（102室）周一至周五值班，今天周四可前往。",
   "sources": ["校历.txt", "校医院-暑假值班表.txt"]
 }
 ```
@@ -117,7 +117,7 @@ curl -X POST http://127.0.0.1:8000/api/upload-schedule \
 
 ## 🗂️ 后续规划
 
-- [ ] 接入本地 Ollama 模型（零 API 成本）
+- [ ] 接入本地 Ollama 模型（零 API 成本；**尚未实现**，当前项目通过 GLM API 推理）
 - [ ] 查询缓存（相同问题不重复调 API）
 - [ ] 多轮对话上下文记忆
 
@@ -129,4 +129,4 @@ curl -X POST http://127.0.0.1:8000/api/upload-schedule \
   ```bash
   chmod 750 data/ && chown www-data:www-data data/
   ```
-- **API Key 安全**：DeepSeek API Key 通过环境变量配置，绝不出现在代码仓库中
+- **API Key 安全**：智谱 GLM API Key 通过环境变量配置，绝不出现在代码仓库中；环境变量名 `DEEPSEEK_API_KEY` 是历史命名，填智谱 Key。
