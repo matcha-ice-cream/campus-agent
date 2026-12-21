@@ -31,7 +31,7 @@
 | python-docx | 解析课表 docx |
 | Kivy | Android 客户端 |
 | Docker / Docker Compose | 自部署运行环境 |
-| GitHub Actions | 自动构建 APK |
+| GitHub Actions | 手动触发构建 APK（workflow_dispatch） |
 
 ## 目录
 
