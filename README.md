@@ -2,7 +2,7 @@
 
 基于 RAG + ReAct 的校园信息问答系统：用自然语言询问校历、校医院、图书馆、食堂、快递点等信息，系统检索校内文档、按需调用工具并返回带来源的回答。
 
-**实现说明**：代码由 DeepSeek 编程助手生成；我负责需求、方案、测试与迭代。运行时大模型为智谱 GLM-4-flash（免费额度），不是 DeepSeek。API Key 优先读取 `GLM_API_KEY`，同时兼容早期遗留命名 `DEEPSEEK_API_KEY`；两者填的都是智谱 Key。
+**实现说明**：代码由 DeepSeek 编程助手生成；需求、方案、测试与迭代由我负责。运行时模型为智谱 GLM-4-Flash（免费版）。API Key 优先读取 `GLM_API_KEY`，兼容旧变量名 `DEEPSEEK_API_KEY`。
 
 ## 当前状态
 
@@ -26,7 +26,7 @@
 | 组件 | 用途 |
 |---|---|
 | Python / FastAPI | 后端服务与接口 |
-| 智谱 GLM-4-flash | ReAct 循环中的大模型推理（OpenAI 兼容接口） |
+| 智谱 GLM-4-Flash（`glm-4-flash`） | ReAct 循环中的大模型推理（OpenAI 兼容接口） |
 | 中文分词 + TF-IDF | 项目内置的检索引擎，不依赖外部向量数据库 |
 | python-docx | 解析课表 docx |
 | Kivy | Android 客户端 |
@@ -101,7 +101,7 @@ curl -X POST http://127.0.0.1:8000/api/query \
 ## 开发记录
 
 - 代码实现：DeepSeek 编程助手
-- 运行时模型：智谱 GLM-4-flash（免费额度）
+- 运行时模型：智谱 GLM-4-Flash（免费版）
 - 需求、方案、测试与迭代：吴冠辉
 
 ## 许可
