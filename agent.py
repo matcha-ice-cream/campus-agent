@@ -17,8 +17,8 @@ from urllib.parse import quote
 
 from db import search
 
-DEEPSEEK_URL = "https://api.deepseek.com/v1/chat/completions"
-MODEL = "deepseek-chat"
+GLM_API_URL = "https://open.bigmodel.cn/api/paas/v4/chat/completions"
+MODEL = "glm-4-flash"
 MAX_STEPS = 7  # 最多循环轮数，防止死循环
 
 
@@ -76,11 +76,11 @@ SYSTEM_PROMPT = """你是郑州大学北校区校园信息助手 Agent。你可�
    - 问"现在是什么假期/现在在哪个学期"时，用当前日期判断所处学年的校历。
    - 回答时明确标注所用校历的学年（如"按2026-2027学年校历"）。
 5. 如果第一次检索结果不够（比如只查到"第1-2节"但用户问的是"几点"，需要节次换算表），就继续 SEARCH 补充查询。
-6. 降级触发条件（满足任一即调用 WEB_SEARCH）：
-   a) SEARCH 返回"检索无结果"或内容明显不相关；
+6. 降级触发条件（**只有满足任一才可调用 WEB_SEARCH**）：
+   a) SEARCH 返回"检索无结果"（即没有任何检索结果）；
    b) 用户问的是最新/未来的具体信息（如"2026年""今年""新生报到"），但信息库只有旧数据（如2025-2026学年校历）；
-   c) 信息库数据无法直接回答当前问题。
-   触发降级时，先输出"信息库中未收录此信息，信息来源降级为网络搜索"，然后调用 WEB_SEARCH 到网络上搜索（会自动附带"郑州大学北校区"关键词），基于网络搜索结果回答，来源标注为"（信息来源：网络搜索）"。
+   c) 信息库数据完全无法回答当前问题。
+   【强制】只要 SEARCH 返回了任何检索结果（哪怕不完全匹配），**禁止**降级到网络搜索——必须基于知识库内容回答，可用最接近的信息并说明。降级前必须先输出"信息库中未收录此信息，信息来源降级为网络搜索"，再调用 WEB_SEARCH，来源标注为"（信息来源：网络搜索）"。
 7. 如果检索不到完全匹配的信息但有接近的可用数据，就基于最接近的可用检索结果回答，并明确说明该信息对应的年份/学期，不要反复检索同一内容或拒绝回答。例如库中只有2025-2026学年校历时，问"什么时候开学"应回答"按2025-2026学年校历，秋季学期9月8日开学"，并提示以学校最新通知为准。
 8. 信息足够后，用 FINAL: 输出回答。
 9. 回答要准确、简洁，基于检索到的校园信息库内容。
@@ -106,26 +106,32 @@ SYSTEM_PROMPT = """你是郑州大学北校区校园信息助手 Agent。你可�
 
 
 def get_api_key() -> str:
-    """获取 DeepSeek API key：环境变量优先；Windows 下额外查注册表"""
-    key = os.getenv("DEEPSEEK_API_KEY", "")
+    """获取智谱 GLM API key：GLM_API_KEY 优先，兼容旧的 DEEPSEEK_API_KEY。"""
+    key = os.getenv("GLM_API_KEY") or os.getenv("DEEPSEEK_API_KEY", "")
     if not key and os.name == "nt":
         try:
             import winreg
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as k:
-                key = winreg.QueryValueEx(k, "DEEPSEEK_API_KEY")[0]
+                for name in ("GLM_API_KEY", "DEEPSEEK_API_KEY"):
+                    try:
+                        key = winreg.QueryValueEx(k, name)[0]
+                        if key:
+                            break
+                    except FileNotFoundError:
+                        continue
         except Exception:
             key = ""
     return key
 
 
 def call_llm(messages: list[dict]) -> str:
-    """调用 DeepSeek，返回助手回复内容"""
+    """调用智谱 GLM-4-flash，返回助手回复内容。"""
     api_key = get_api_key()
     if not api_key:
-        raise RuntimeError("DEEPSEEK_API_KEY 未设置")
+        raise RuntimeError("未配置 GLM_API_KEY（兼容旧变量 DEEPSEEK_API_KEY）。请先在环境变量中填入智谱 GLM API Key。")
 
     resp = requests.post(
-        DEEPSEEK_URL,
+        GLM_API_URL,
         headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
         json={"model": MODEL, "messages": messages, "temperature": 0.0},
         timeout=60,
@@ -162,6 +168,18 @@ def agent_query(question: str) -> tuple[str, list[str]]:
     ReAct 循环主函数。
     返回 (最终回答, 使用的知识库来源列表)
     """
+    # ===== 自我介绍 / 通用问题拦截（无需检索知识库） =====
+    intro_keywords = ["你是谁", "介绍一下", "介绍下", "介绍你", "介绍自己", "介绍一下自己", "介绍你自己", "简单介绍", "谁开发的", "谁开发你", "谁做的", "谁做的你", "收费吗", "怎么收费", "要钱吗", "付费", "你的功能", "你能干什么", "你会什么", "你是什么", "你能做什么", "介绍下你自己"]
+    if any(kw in question for kw in intro_keywords) or (
+        "介绍" in question and ("你" in question or "自己" in question)
+    ):
+        intro_answer = (
+            "你好！我是郑州大学北校区校园信息 Agent 助手，可以帮你查询校历、课表、校医院、食堂、快递、图书馆等校园信息。"
+            "\n\n我是由郑州大学北校区的学生团队开发的（个人开发项目，AI 辅助编码），目前对同学们免费使用，不收取任何费用。"
+            "\n\n有什么校园问题尽管问我~"
+        )
+        return intro_answer, []
+
     messages = [
         {"role": "system", "content": SYSTEM_PROMPT},
         {"role": "user", "content": question},
@@ -171,8 +189,47 @@ def agent_query(question: str) -> tuple[str, list[str]]:
     searched = False   # 是否检索过知识库（SEARCH/WEB_SEARCH）——FINAL 的硬性要求
     time_checked = False  # 是否已获取过当前时间
     web_used = False  # 是否已执行过网络搜索
-    # 时间相关问题关键词
+    kb_has_result = False  # 知识库是否检索到结果（有结果则禁止降级网络搜索）
+
+    # ===== 预检索：任何问题先查一次知识库（确保 LLM 有上下文，避免一上来就降级） =====
     import re as _re
+    # 从问题提取检索关键词：去掉疑问词和常用虚词
+    _query_clean = _re.sub(r"[？?。！!，,、：: ]", "", question)
+    _stopwords = ["现在", "怎么", "什么", "吗", "呢", "的", "了", "能", "可以", "请", "问", "一下", "我", "你", "是", "从", "在", "到", "有", "没有", "是否", "应该", "如何", "多少", "几点", "哪里", "为什么"]
+    for _w in _stopwords:
+        _query_clean = _query_clean.replace(_w, "")
+    if _query_clean:
+        _pre_results = search(_query_clean, top_k=3)
+        if _pre_results:
+            kb_has_result = True
+            searched = True
+            for _r in _pre_results:
+                _src = _r["metadata"].get("source", "")
+                if _src and _src not in used_sources:
+                    used_sources.append(_src)
+            messages.append({
+                "role": "user",
+                "content": f"知识库预检索结果（已命中相关信息，必须基于此回答，禁止降级网络搜索）：\n{_format_results(_pre_results[:2])}",
+            })
+
+    # ===== 极短问题（≤6字）且预检索命中：直接基于知识库结果生成回答 =====
+    # GLM 对"校历""南门"这类极短单概念查询容易误判降级，代码层兜底。
+    # 但"开学/放假/时间"类问题仍需走 ReAct（要结合当前日期判断用哪个学期）
+    _short_no_time = len(question.strip()) <= 6 and not any(
+        k in question for k in ["开学", "放假", "时间", "几点", "什么时候"]
+    )
+    if _short_no_time and kb_has_result and _pre_results:
+        try:
+            _top = _pre_results[0]
+            _ans = (
+                f"根据校园信息库中的信息：\n\n{_top['content'].strip()[:300]}\n\n"
+                f"（信息来源：校园信息库 | 信息更新时间：{_extract_update_time(_top['content']) or '见上文'}）"
+            )
+            return _ans, used_sources
+        except Exception:
+            pass  # 兜底失败则继续走正常流程
+
+    # 时间相关问题关键词
     TIME_KEYWORDS = ["几点", "什么时候", "现在", "开门", "关门", "放假", "开学", "值班", "营业", "今天", "时间", "几点开"]
 
     def _now_str():
@@ -187,11 +244,16 @@ def agent_query(question: str) -> tuple[str, list[str]]:
 
     def _run_search(query):
         """执行一次 SEARCH，返回结果文本"""
-        nonlocal tool_used
+        nonlocal tool_used, kb_has_result
         if not query:
             query = question
         results = search(query, top_k=4)
         tool_used = True
+        if results:
+            kb_has_result = True  # 知识库有命中，禁止降级
+        # 聚焦优化：只保留分数最高的前2个结果（减少无关文档混入回答）
+        if len(results) > 2:
+            results = results[:2]
         # 校历优先级：若结果含多个学年的校历，最新学年(2026-2027)排最前，并提示 Agent
         latest_xiaoli = [r for r in results if "2026-2027" in r["metadata"].get("source", "")]
         other_xiaoli = [r for r in results if "校历" in r["metadata"].get("source", "") and "2026-2027" not in r["metadata"].get("source", "")]
@@ -317,7 +379,14 @@ def agent_query(question: str) -> tuple[str, list[str]]:
                 searched = True
                 result_text = _run_search(arg)
                 messages.append({"role": "user", "content": result_text})
+                # 知识库已命中：强制提示 LLM 基于此回答，禁止降级网络搜索
+                if kb_has_result:
+                    messages.append({"role": "user", "content": "以上检索结果已包含与问题相关的校园信息。请直接基于这些知识库内容输出 FINAL 回答，不要调用 WEB_SEARCH 降级，不要重复检索。"})
             elif cmd == "WEB_SEARCH":
+                # 知识库已有结果：拒绝降级，让 LLM 重新基于知识库回答
+                if kb_has_result:
+                    messages.append({"role": "user", "content": "知识库中已有相关信息，不应降级到网络搜索。请重新基于上面 SEARCH 得到的知识库内容输出 FINAL 回答。"})
+                    continue
                 searched = True
                 tool_used = True
                 web_used = True

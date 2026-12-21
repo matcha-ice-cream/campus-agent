@@ -121,6 +121,9 @@ def import_all():
     for root, dirs, fnames in os.walk(DATA_DIR):
         for fname in fnames:
             if fname.endswith((".txt", ".md")):
+                # data/README.md 是目录说明，不是校园知识文档，避免被当成检索来源
+                if fname.lower() == "readme.md":
+                    continue
                 full = os.path.join(root, fname)
                 rel = os.path.relpath(full, DATA_DIR)
                 files.append((full, rel))

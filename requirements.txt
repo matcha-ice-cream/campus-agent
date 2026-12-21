@@ -1,0 +1,11 @@
+# ZZUN-Agent 后端运行依赖（Python >= 3.10）
+fastapi>=0.110
+uvicorn>=0.27
+requests>=2.28
+python-docx>=1.0
+python-multipart>=0.0.9
+pydantic>=2.0
+
+# Android 客户端打包（可选，仅构建 APK 时需要）
+# buildozer==1.6.0
+# cython<3

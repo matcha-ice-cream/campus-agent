@@ -1,26 +1,33 @@
 """
 校园信息查询 Agent — FastAPI 入口
 ===================================
-v0.2 — RAG 链路已接入（检索 + DeepSeek 生成）
+v0.4 — RAG + ReAct 后端，新增网页聊天入口；运行时模型为智谱 GLM-4-flash。
 
-运行方式（在 campus_agent 目录下）：
-    D:\mocha_workbench\FASTAPI_PRACTICE\venv\Scripts\python.exe -m uvicorn main:app --reload --host 127.0.0.1 --port 8000
+运行方式（在项目根目录下）：
+    python -m uvicorn main:app --host 127.0.0.1 --port 8000
 """
 
 from __future__ import annotations
 from db import get_stats, add_schedule
 from agent import agent_query
 from fastapi import FastAPI, UploadFile, File
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 import os
 
-app = FastAPI(title="校园信息查询 Agent", version="0.3.0")
+app = FastAPI(title="校园信息查询 Agent", version="0.4.0")
 
 # 静态资源目录（视频教程等），如 /static/tutorial.mp4
 _STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 os.makedirs(_STATIC_DIR, exist_ok=True)
 app.mount("/static", StaticFiles(directory=_STATIC_DIR), name="static")
+
+
+@app.get("/", include_in_schema=False)
+async def home():
+    """网页聊天入口（同一套 FastAPI 服务，无需额外前端进程）。"""
+    return FileResponse(os.path.join(_STATIC_DIR, "chat.html"))
 
 
 @app.on_event("startup")
@@ -45,7 +52,7 @@ class QueryResponse(BaseModel):
 async def health():
     s = get_stats()
     return {
-        "status": "ok", "version": "0.2.0",
+        "status": "ok", "version": "0.4.0",
         "kb_docs": s["doc_count"],
         "kb_tokens": s["vocab_size"],
     }
@@ -63,7 +70,11 @@ def query(req: QueryRequest):
         return QueryResponse(answer="问题太长了，请简化后再问。", sources=[])
 
     # Step 1: 交给 ReAct Agent 处理（自主多轮检索 + 生成）
-    answer, sources = agent_query(question)
+    try:
+        answer, sources = agent_query(question)
+    except RuntimeError as e:
+        # 最典型的情况是部署者还没有配置 GLM_API_KEY
+        return QueryResponse(answer=str(e), sources=[])
 
     # Step 2: 返回回答 + 来源
     return QueryResponse(
